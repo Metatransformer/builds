@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grow Your Own</title>
+<meta name="description" content="A zoomable fractal of personal AIs: everyone grows their own, shaped by what they need, all the way down.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --void: #09090B; --yellow: #FFD400; --cyan: #00E5FF; --magenta: #FF2E88;
+    --ink: #F4F1E6; --mute: #8A8A96; --line: #26262D; --panel: #121216;
+  }
+  /* A black brand by design (Keyboard Zero): the same tokens apply in both color schemes. */
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --void: #09090B; } }
+  :root[data-theme="dark"] { --void: #09090B; }
+  html, body { margin: 0; height: 100%; background: var(--void); color: var(--ink); overflow: hidden; }
+  body { font-family: "Inter Display", Inter, system-ui, sans-serif; touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: zoom-in; }
+  .bar { position: fixed; right: 16px; top: 16px; display: flex; gap: 8px; z-index: 2; }
+  .bar button {
+    font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--ink); background: rgba(18,18,22,.82); border: 1px solid var(--line); padding: 10px 12px;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    cursor: pointer;
+  }
+  .bar button:hover, .bar button:focus-visible { border-color: var(--yellow); color: var(--yellow); outline: none; }
+  .bar button[aria-pressed="true"] { background: var(--yellow); color: var(--void); border-color: var(--yellow); }
+  .hint { position: fixed; right: 16px; top: 58px; font: 400 10px/1.5 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--mute); text-align: right; z-index: 2; pointer-events: none; }
+  body.clip .bar, body.clip .hint { display: none; }
+  @media (max-width: 520px) { .hint { display: none; } .bar { top: auto; bottom: 16px; right: 16px; left: 16px; justify-content: center; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A zoomable fractal: a crowd of people, each with a personal AI companion that opens into their needs, the parts of their AI, and the routines inside each part. Zoom far enough into any routine and you find the whole crowd again."></canvas>
+<div class="bar" role="toolbar" aria-label="Controls">
+  <button id="bTour" aria-pressed="true" title="Auto dive (space)">Dive</button>
+  <button id="bOut" title="Zoom out one level (Esc)">Out</button>
+  <button id="bHome" title="Back to everyone">Everyone</button>
+</div>
+<div class="hint">Scroll or pinch to zoom · Click anyone to dive</div>
+<script>
+"use strict";
+// ---------- content: realistic kinds of people, not real individuals ----------
+const PEOPLE = [
+  { who: "Seed-stage founder", needs: ["investor updates", "first three hires", "runway math", "code review at midnight", "sleep before the board call", "cofounder friction"] },
+  { who: "Long-haul trucker", needs: ["hours-of-service log", "routes around the weigh stations", "real food on the road", "a back that holds up", "calls home", "audiobooks for 11 hours"] },
+  { who: "Night-shift ICU nurse", needs: ["drug interactions", "handoff notes", "sleep between doubles", "the kids' school stuff", "a back after 12 hours", "the union contract"], custom: {
+      "sleep between doubles": { organs: ["CLOCK", "GUARD", "MEMORY", "EARS", "COACH", "HANDS"],
+        CLOCK: ["moves my alarm when the shift runs over", "blacks out the afternoon after a double", "counts sleep, not hours in bed", "starts wind-down at 8 a.m.", "pushes the dentist off post-nights", "texts carpool so I don't have to"] } } },
+  { who: "Indie game dev", needs: ["playtest feedback", "a shader that won't compile", "Steam page copy", "burnout", "publisher emails", "music for the trailer"] },
+  { who: "Dairy farmer", needs: ["herd health", "weather windows for hay", "milk price swings", "a tractor that won't start", "the paperwork", "four hours of sleep"] },
+  { who: "Biology grad student", needs: ["200 papers to read", "stats that hold up", "advisor meetings", "rent", "lab protocols", "imposter feelings"] },
+  { who: "Retired machinist learning piano", needs: ["sheet music he can read", "finger exercises", "hearing aid settings", "calls with the grandkids", "the pill schedule", "the woodshop"] },
+  { who: "High school chem teacher", needs: ["lab safety", "grading 140 reports", "parent emails", "lesson plans", "robotics club", "a summer side job"] },
+  { who: "Restaurant owner", needs: ["food costs", "staff schedules", "the health inspection", "reviews", "supplier invoices", "a new fall menu"] },
+  { who: "First-time parent", needs: ["the feeding log", "nap windows", "pediatrician questions", "going back to work", "time with my partner", "laundry, forever"] },
+  { who: "Electrician apprentice", needs: ["the code book", "licensing exam prep", "quoting a job", "truck inventory", "staying safe on site", "weekend side jobs"] },
+  { who: "Freelance translator", needs: ["terminology that stays consistent", "invoices", "deadlines across time zones", "quarterly tax", "finding new clients", "keeping my Spanish sharp"] },
+  { who: "Marathoner with type 1 diabetes", needs: ["glucose trends", "fueling on the long run", "the training block", "shoe mileage", "sleep and recovery", "race-day travel"] },
+  { who: "Session bassist", needs: ["charts by Thursday", "the gig calendar", "royalty statements", "tone presets", "ear training", "wrist health"] },
+  { who: "Wildland firefighter", needs: ["fire weather", "fourteen days on, then off", "gear checks", "the off-season job", "staying in touch from no signal", "smoke and lungs"] },
+  { who: "Teen learning to code", needs: ["why my code broke", "a first real project", "college applications", "a part-time job", "not quitting", "finding people like me"] },
+  { who: "Landscape architect", needs: ["native plant lists", "permit drawings", "client revisions", "site photos", "bids from crews", "drawing by hand again"] },
+  { who: "Dad running a shop from home", needs: ["orders and shipping", "product photos", "school pickup timing", "pricing", "customer messages", "one quiet hour"] },
+  { who: "Retired teacher writing a memoir", needs: ["finding old letters", "a chapter a week", "dates I half remember", "a reader who's honest", "publishing options", "the morning walk"] },
+];
+const ORGANS = {
+  MEMORY: { role: "keeps what worked", r: ["remembers what worked last time", "knows which days run long", "keeps the names straight", "recalls the fix from March", "logs the small wins", "forgets what I ask it to", "keeps one page per person"] },
+  EARS:   { role: "listens on the go", r: ["turns a voice memo into a list", "catches \"remind me\" mid-sentence", "listens on the drive home", "hears when I sound wiped", "takes notes while my hands are full", "picks up the question I never finished"] },
+  VOICE:  { role: "talks it through", r: ["reads me the summary on a walk", "rehearses the hard conversation", "explains it three ways", "says the plan out loud at 7", "talks me down at 2 a.m.", "keeps it under a minute"] },
+  EYES:   { role: "reads what I can't", r: ["reads the fine print", "spots the typo before I send", "scans the photo of the receipt", "watches the numbers overnight", "compares two quotes side by side", "flags what changed since yesterday"] },
+  HANDS:  { role: "does the clicks", r: ["fills in the form", "books the slot", "files the receipt", "drafts the reply for a tap", "reorders the usual", "moves the meeting, not me"] },
+  CLOCK:  { role: "guards the hours", r: ["moves my alarm when the day runs over", "protects the first hour", "times reminders to my energy", "blocks recovery after a long one", "knows when I'm actually free", "starts wind-down at 9"] },
+  COACH:  { role: "nudges, never nags", r: ["one small thing a day", "asks before it advises", "keeps the streak, forgives the miss", "celebrates the boring wins", "turns the goal into steps", "checks in on Sundays"] },
+  GUARD:  { role: "says no for me", r: ["holds calls during focus", "catches the bad deal", "screens the spam", "warns before I overcommit", "keeps private stuff private", "double-checks the numbers"] },
+  LEDGER: { role: "counts the money", r: ["tracks every invoice", "notices the bill creeping up", "sets aside the tax", "splits the shared costs", "finds the subscription I forgot", "prices the job before I quote"] },
+  SCOUT:  { role: "looks ahead", r: ["watches the forecast", "finds the cheaper part", "reads the new rules first", "spots the opening early", "brings one thing I'd miss", "maps the route around it"] },
+};
+const ORGAN_NAMES = Object.keys(ORGANS);
+
+// ---------- deterministic randomness ----------
+function hash(str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function pickN(arr, n, r) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); }
+
+const C = { void: "#09090B", yellow: "#FFD400", cyan: "#00E5FF", magenta: "#FF2E88", ink: "#F4F1E6", mute: "#8A8A96", line: "#26262D", red: "#FF3344" };
+const TAU = Math.PI * 2;
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+// ---------- genomes: every companion is a mutation of the one above it ----------
+function baseGenome(seed) {
+  const r = rng(seed); const roll = r();
+  const color = roll < 0.6 ? C.yellow : roll < 0.84 ? C.cyan : roll < 0.95 ? C.ink : C.magenta;
+  const days = 20 + Math.floor(r() * 880);
+  return { k: 3 + Math.floor(r() * 6), len: 0.78 + r() * 0.2, w: 0.35 + r() * 0.5, twist: r() * TAU, inner: 0.32 + r() * 0.1,
+    color, accent: color === C.yellow ? C.cyan : C.yellow, days, stage: days < 120 ? 1 : days < 400 ? 2 : 3, phase: r() * TAU, eyes: true, curl: (r() - 0.5) * 0.8 };
+}
+function mutate(g, seed, eyes) {
+  const r = rng(seed); const out = Object.assign({}, g);
+  out.k = Math.max(3, Math.min(9, g.k + Math.floor(r() * 3) - 1));
+  out.len = Math.min(1, Math.max(0.7, g.len + (r() - 0.5) * 0.12));
+  out.w = Math.min(0.9, Math.max(0.25, g.w + (r() - 0.5) * 0.2));
+  out.twist = g.twist + (r() - 0.5) * 1.2; out.phase = r() * TAU; out.curl = g.curl + (r() - 0.5) * 0.4;
+  if (r() < 0.14) { const sw = out.color; out.color = out.accent; out.accent = sw; }
+  out.stage = Math.max(1, g.stage - (r() < 0.5 ? 1 : 0)); out.eyes = eyes;
+  return out;
+}
+
+// ---------- the tree (built lazily, infinite) ----------
+const HEX = (() => { const L = [{ x: 0, y: 0 }]; for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + i * TAU / 6; L.push({ x: Math.cos(a) * 0.36, y: Math.sin(a) * 0.36 }); }
+  for (let i = 0; i < 12; i++) { const a = -Math.PI / 2 + TAU / 24 + i * TAU / 12; L.push({ x: Math.cos(a) * 0.70, y: Math.sin(a) * 0.70 }); } return L.map(p => ({ ...p, r: 0.16 })); })();
+const RING = Array.from({ length: 6 }, (_, i) => { const a = -Math.PI / 2 + i * TAU / 6; return { x: Math.cos(a) * 0.64, y: Math.sin(a) * 0.64, r: 0.2 }; });
+const CORE_OPEN = 0.27;
+
+function makeCrowdChildren(parent) {
+  return PEOPLE.slice(0, HEX.length).map((p, i) => ({ kind: "person", label: p.who, person: p, genome: baseGenome(hash("p:" + p.who)), pos: HEX[i], parent }));
+}
+function children(n) {
+  if (n.kids) return n.kids;
+  if (n.kind === "crowd" || n.kind === "routine") n.kids = makeCrowdChildren(n);
+  else if (n.kind === "person") n.kids = n.person.needs.map((need, i) => ({ kind: "need", label: need, person: n.person, genome: mutate(n.genome, hash(n.label + need), true), pos: RING[i], parent: n }));
+  else if (n.kind === "need") {
+    const cu = n.person.custom && n.person.custom[n.label];
+    const organs = cu ? cu.organs : pickN(ORGAN_NAMES, 6, rng(hash("o:" + n.person.who + n.label)));
+    n.kids = organs.map((o, i) => ({ kind: "part", label: o, organ: o, need: n.label, person: n.person, genome: mutate(n.genome, hash(n.label + o), false), pos: RING[i], parent: n }));
+  } else if (n.kind === "part") {
+    const cu = n.person.custom && n.person.custom[n.need] && n.person.custom[n.need][n.organ];
+    const list = cu || pickN(ORGANS[n.organ].r, 6, rng(hash("r:" + n.person.who + n.need + n.organ)));
+    n.kids = list.map((t, i) => ({ kind: "routine", label: t, organ: n.organ, need: n.need, person: n.person, genome: mutate(n.genome, hash(n.label + t), false), pos: RING[i], parent: n }));
+  }
+  return n.kids;
+}
+const isCrowdLike = n => n.kind === "crowd" || n.kind === "routine";
+
+// ---------- canvas ----------
+const cv = document.getElementById("c"); const ctx = cv.getContext("2d");
+const CLIP = new URLSearchParams(location.search).has("clip");
+if (CLIP) document.body.classList.add("clip");
+let W = 0, H = 0, DPR = 1, MIN = 1, MAX = 1, U = 1, MIDX = 0, MIDY = 0, FRAME = 1;
+function resize() {
+  DPR = CLIP ? 1 : Math.min(2, window.devicePixelRatio || 1);
+  W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR); cv.width = W; cv.height = H;
+  MIN = Math.min(W, H); MAX = Math.max(W, H); U = MIN / 1080;
+  MIDX = W / 2; MIDY = H / 2 - 24 * U; FRAME = 0.42 * Math.min(W, H - 150 * U);
+}
+resize();
+
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+let NOW = 0, LOOP = 12.8, budget = 0;
+
+function drawCreature(x, y, R, g, a) {
+  if (R < 0.8 || a <= 0.01) return;
+  ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a;
+  const col = g.color, lw = Math.max(0.8, R * 0.035);
+  const br = 1 + 0.05 * Math.sin(TAU * NOW / LOOP * 2 + g.phase);
+  if (R > 24) {
+    const grd = ctx.createRadialGradient(0, 0, R * 0.15, 0, 0, R * 1.15);
+    grd.addColorStop(0, rgba(col, 0.16)); grd.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(0, 0, R * 1.15, 0, TAU); ctx.fill();
+  }
+  const petals = (k, len, w, rot, color, width) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+    for (let j = 0; j < k; j++) {
+      const a0 = rot + j * TAU / k, hw = w * TAU / k / 2, r0 = R * g.inner, r1 = R * len * br, cu = g.curl * hw;
+      ctx.moveTo(Math.cos(a0 - hw) * r0, Math.sin(a0 - hw) * r0);
+      ctx.quadraticCurveTo(Math.cos(a0 - hw * 0.9 + cu) * r1 * 0.95, Math.sin(a0 - hw * 0.9 + cu) * r1 * 0.95, Math.cos(a0 + cu) * r1, Math.sin(a0 + cu) * r1);
+      ctx.quadraticCurveTo(Math.cos(a0 + hw * 0.9 + cu) * r1 * 0.95, Math.sin(a0 + hw * 0.9 + cu) * r1 * 0.95, Math.cos(a0 + hw) * r0, Math.sin(a0 + hw) * r0);
+    }
+    ctx.stroke();
+  };
+  if (g.stage >= 2) petals(g.k, g.len * 0.68, g.w * 0.8, g.twist + Math.PI / g.k, rgba(g.accent, 0.75), lw * 0.7);
+  if (R > 30) { ctx.globalAlpha = a * 0.35; petals(g.k, g.len, g.w, g.twist, col, lw * 3.2); ctx.globalAlpha = a; }
+  petals(g.k, g.len, g.w, g.twist, col, lw);
+  if (g.stage >= 3 && R > 5) {
+    ctx.fillStyle = rgba(col, 0.85); const n = g.k * 3;
+    for (let j = 0; j < n; j++) { const aa = g.twist + j * TAU / n + NOW / LOOP * TAU / g.k; ctx.beginPath(); ctx.arc(Math.cos(aa) * R * 1.02 * br, Math.sin(aa) * R * 1.02 * br, lw * 0.9, 0, TAU); ctx.fill(); }
+  }
+  const ci = R * g.inner * 0.95;
+  ctx.fillStyle = C.void; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(0, 0, ci, 0, TAU); ctx.fill(); ctx.stroke();
+  if (g.eyes && R > 5) {
+    const ph = ((NOW / LOOP * 2 + g.phase / TAU) % 1 + 1) % 1; const blink = Math.abs(ph - 0.5) < 0.012 ? 0.12 : 1;
+    ctx.fillStyle = col; const ex = ci * 0.36, ey = -ci * 0.06, er = ci * 0.17;
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * ex, ey, er * 0.82, er * blink, 0, 0, TAU); ctx.fill(); }
+    if (R > 40) { ctx.fillStyle = C.void; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * ex + er * 0.25, ey - er * 0.3 * blink, er * 0.26, 0, TAU); ctx.fill(); } }
+  } else if (R > 6) {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, ci * 0.22, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function wrapLines(text, maxW, maxLines) {
+  const words = text.split(" "); const lines = []; let cur = "";
+  for (const w of words) { const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur); return lines.slice(0, maxLines);
+}
+const MONO = '"JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace';
+const SANS = '"Inter Display", Inter, system-ui, sans-serif';
+
+function drawLabel(n, x, y, R, coreR, a) {
+  const la = a * smooth(24 * U, 44 * U, R) * (1 - smooth(0.62 * FRAME, 0.95 * FRAME, R));
+  if (la < 0.02) return;
+  ctx.save(); ctx.globalAlpha = la; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const fs = Math.max(9 * U, Math.min(26 * U, R * 0.15));
+  let yy = y + coreR * 1.08 + fs * 0.35;
+  if (n.kind === "person") {
+    ctx.font = `800 ${fs}px ${SANS}`; ctx.fillStyle = C.ink;
+    for (const l of wrapLines(n.label.toUpperCase(), R * 2.1, 2)) { ctx.fillText(l, x, yy); yy += fs * 1.05; }
+    ctx.font = `400 ${fs * 0.62}px ${MONO}`; ctx.fillStyle = C.cyan; ctx.fillText(`// GROWN ${n.genome.days} DAYS`, x, yy + fs * 0.15);
+  } else if (n.kind === "need") {
+    ctx.font = `800 ${fs}px ${SANS}`; ctx.fillStyle = C.ink;
+    for (const l of wrapLines(n.label, R * 2.2, 2)) { ctx.fillText(l, x, yy); yy += fs * 1.05; }
+  } else if (n.kind === "part") {
+    ctx.font = `600 ${fs * 0.9}px ${MONO}`; ctx.fillStyle = n.genome.color; ctx.fillText(n.label.split("").join(" "), x, yy); yy += fs * 1.1;
+    ctx.font = `400 ${fs * 0.62}px ${MONO}`; ctx.fillStyle = C.mute; ctx.fillText(ORGANS[n.organ].role.toUpperCase(), x, yy);
+  } else if (n.kind === "routine") {
+    ctx.font = `800 ${fs * 0.9}px ${SANS}`; ctx.fillStyle = C.ink;
+    for (const l of wrapLines("“" + n.label + "”", R * 2.3, 3)) { ctx.fillText(l, x, yy); yy += fs * 0.98; }
+  }
+  ctx.restore();
+}
+
+function drawNode(n, x, y, R, a) {
+  const pad = R * 1.3;
+  if (x + pad < 0 || x - pad > W || y + pad < 0 || y - pad > H) return;
+  if (R < 1.2 || a < 0.01 || --budget < 0) return;
+  const open = n.kind === "crowd" ? 1 : smooth(60 * U, 240 * U, R);
+  if (isCrowdLike(n)) {
+    if (n.kind === "routine" && open < 1) drawCreature(x, y, R * 0.8, n.genome, a * (1 - open));
+    if (open > 0.01) {
+      const oa = a * open, sc = lerp(0.55, 1, open);
+      ctx.save(); ctx.globalAlpha = oa * 0.22; ctx.strokeStyle = C.line; ctx.lineWidth = Math.max(1, R * 0.002);
+      for (const rr of [0.36, 0.70, 0.93]) { ctx.beginPath(); ctx.arc(x, y, rr * R * sc, 0, TAU); ctx.stroke(); }
+      ctx.restore();
+      for (const k of children(n)) drawNode(k, x + k.pos.x * R * sc, y + k.pos.y * R * sc, k.pos.r * R * sc, oa);
+    }
+    if (n.kind === "routine") drawLabel(n, x, y, R, R * 0.8 * (1 - open) + R * 0.0 * open, a * (1 - open));
+    return;
+  }
+  const coreR = R * lerp(0.82, CORE_OPEN, open);
+  if (open > 0.01) {
+    const sc = lerp(0.5, 1, open), oa = a * open;
+    const kids = children(n);
+    const deco = oa * (1 - smooth(0.9 * MAX, 1.6 * MAX, R)); // ancestors' wiring fades, so the loop closes clean
+    ctx.save(); ctx.globalAlpha = deco * 0.5; ctx.strokeStyle = rgba(n.genome.color, 0.5); ctx.lineWidth = Math.min(1.6 * U, Math.max(0.6, R * 0.003));
+    ctx.setLineDash([Math.min(5 * U, R * 0.008), Math.min(7 * U, R * 0.012)]); ctx.beginPath(); ctx.arc(x, y, 0.64 * R * sc, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = deco * 0.7; ctx.lineWidth = Math.min(1.8 * U, Math.max(0.8, R * 0.004));
+    for (const k of kids) {
+      const dx = k.pos.x, dy = k.pos.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+      const r0 = coreR * 1.08, r1 = (d - k.pos.r * 0.98) * R * sc;
+      ctx.strokeStyle = rgba(k.genome.color, 0.6); ctx.beginPath(); ctx.moveTo(x + ux * r0, y + uy * r0); ctx.lineTo(x + ux * r1, y + uy * r1); ctx.stroke();
+      ctx.fillStyle = k.genome.color; ctx.beginPath(); ctx.arc(x + ux * r1, y + uy * r1, Math.min(3 * U, Math.max(1, R * 0.006)), 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+    for (const k of kids) drawNode(k, x + k.pos.x * R * sc, y + k.pos.y * R * sc, k.pos.r * R * sc * lerp(0.6, 1, open), oa);
+  }
+  drawCreature(x, y, coreR, n.genome, a);
+  drawLabel(n, x, y, R, coreR, a);
+}
+
+// ---------- background and HUD (screen space) ----------
+function drawBackground() {
+  ctx.fillStyle = C.void; ctx.fillRect(0, 0, W, H);
+  let g = ctx.createRadialGradient(W * 0.08, H * 1.02, 0, W * 0.08, H * 1.02, MAX * 0.75);
+  g.addColorStop(0, "rgba(255,51,68,0.22)"); g.addColorStop(1, "rgba(255,51,68,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  g = ctx.createRadialGradient(W * 0.95, -H * 0.05, 0, W * 0.95, -H * 0.05, MAX * 0.5);
+  g.addColorStop(0, "rgba(0,229,255,0.07)"); g.addColorStop(1, "rgba(0,229,255,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const step = 54 * U; ctx.lineWidth = 1;
+  for (let x = (W / 2) % step; x < W; x += step) { ctx.strokeStyle = `rgba(38,38,45,${0.55 * (1 - x / W) + 0.08})`; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = (H / 2) % step; y < H; y += step) { ctx.strokeStyle = "rgba(38,38,45,0.3)"; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+}
+function drawOverlay() {
+  ctx.fillStyle = "rgba(0,0,0,0.05)"; for (let y = 0; y < H; y += 3 * Math.max(1, U)) ctx.fillRect(0, y, W, 1);
+  const v = ctx.createRadialGradient(W / 2, H / 2, MIN * 0.45, W / 2, H / 2, MAX * 0.8);
+  v.addColorStop(0, "rgba(9,9,11,0)"); v.addColorStop(1, "rgba(9,9,11,0.7)"); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  const b = ctx.createLinearGradient(0, H - 230 * U, 0, H); b.addColorStop(0, "rgba(9,9,11,0)"); b.addColorStop(0.55, "rgba(9,9,11,0.82)"); b.addColorStop(1, "rgba(9,9,11,0.95)");
+  ctx.fillStyle = b; ctx.fillRect(0, H - 230 * U, W, 230 * U);
+  // hazard stripe
+  const sh = 10 * U, sy = H - sh; ctx.save(); ctx.beginPath(); ctx.rect(0, sy, W, sh); ctx.clip(); ctx.fillStyle = C.yellow; ctx.fillRect(0, sy, W, sh); ctx.fillStyle = C.void;
+  for (let x = -sh * 2; x < W + sh * 2; x += sh * 2.4) { ctx.beginPath(); ctx.moveTo(x, sy + sh); ctx.lineTo(x + sh, sy); ctx.lineTo(x + sh * 2.2, sy); ctx.lineTo(x + sh * 1.2, sy + sh); ctx.fill(); }
+  ctx.restore();
+}
+function drawBrand() {
+  const x = 40 * U, y = 40 * U, fs = 30 * U;
+  ctx.save(); ctx.textBaseline = "top"; ctx.textAlign = "left";
+  ctx.font = `900 ${fs}px ${SANS}`; ctx.fillStyle = C.ink; const t = "KEYBOARD ZER"; ctx.fillText(t, x, y);
+  const tw = ctx.measureText(t).width, rr = fs * 0.36, rx = x + tw + rr + fs * 0.04, ry = y + fs * 0.5;
+  ctx.shadowColor = C.yellow; ctx.shadowBlur = 12 * U; ctx.strokeStyle = C.yellow; ctx.lineWidth = fs * 0.15; ctx.beginPath(); ctx.arc(rx, ry, rr, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.font = `600 ${13 * U}px ${MONO}`; ctx.fillStyle = C.cyan; ctx.fillText("// GROW YOUR OWN AI", x, y + fs * 1.25);
+  ctx.restore();
+}
+function drawCaption(title, sub, crumbs, a, crumbA) {
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const cy = H - 112 * U;
+  if (a > 0.01) {
+    ctx.globalAlpha = a; let fs = 46 * U; ctx.font = `900 ${fs}px ${SANS}`;
+    while (ctx.measureText(title).width > W - 80 * U && fs > 18 * U) { fs -= 2 * U; ctx.font = `900 ${fs}px ${SANS}`; }
+    ctx.fillStyle = C.ink; ctx.fillText(title, W / 2, cy);
+    ctx.font = `600 ${15 * U}px ${MONO}`; ctx.fillStyle = C.yellow; ctx.fillText(sub.toUpperCase(), W / 2, cy + 34 * U);
+  }
+  if (crumbs && crumbs.length && crumbA > 0.01) {
+    ctx.globalAlpha = crumbA * 0.9; ctx.font = `400 ${12 * U}px ${MONO}`; ctx.fillStyle = C.mute;
+    let s = crumbs.map(c => c.toUpperCase()).join("  ›  "); while (ctx.measureText(s).width > W - 60 * U && s.length > 10) s = "…" + s.slice(8);
+    ctx.fillText(s, W / 2, H - 30 * U);
+  }
+  ctx.restore();
+}
+function captionFor(n) {
+  if (!n) return ["", ""];
+  if (n.kind === "crowd") return ["Everyone grows their own AI.", "19 people · 19 different companions"];
+  if (n.kind === "person") return [n.label, `grown ${n.genome.days} days · stage ${n.genome.stage}`];
+  if (n.kind === "need") return ["needs: " + n.label, n.person.who];
+  if (n.kind === "part") return [n.label.split("").join(" "), ORGANS[n.organ].role + " · for " + n.need];
+  if (n.kind === "routine") return ["“" + n.label + "”", "zoom in: it learned from everyone"];
+  return ["", ""];
+}
+
+// ---------- camera ----------
+const ROOT = { kind: "crowd", label: "everyone" };
+let stack = [ROOT];
+let cam = { x: 0, y: 0, s: 1 };
+function fit() { cam = { x: 0, y: 0, s: FRAME }; }
+fit();
+const toScreen = (wx, wy) => [MIDX + (wx - cam.x) * cam.s, MIDY + (wy - cam.y) * cam.s];
+function interpCam(A, B, t) {
+  const s = Math.pow(A.s, 1 - t) * Math.pow(B.s, t);
+  if (Math.abs(A.s - B.s) / Math.max(A.s, B.s) < 1e-4) return { x: lerp(A.x, B.x, t), y: lerp(A.y, B.y, t), s };
+  const fx = (A.x * A.s - B.x * B.s) / (A.s - B.s), fy = (A.y * A.s - B.y * B.s) / (A.s - B.s);
+  return { x: fx - (fx - A.x) * A.s / s, y: fy - (fy - A.y) * A.s / s, s };
+}
+function reroot() {
+  for (let guard = 0; guard < 8; guard++) {
+    const n = stack[stack.length - 1]; if (cam.s < 6 * MAX) break;
+    let moved = false;
+    for (const k of children(n)) {
+      const R = k.pos.r * cam.s; const [sx, sy] = toScreen(k.pos.x, k.pos.y);
+      if (R > 1.6 * MAX && Math.hypot(sx - MIDX, sy - MIDY) < R) {
+        stack.push(k); cam = { x: (cam.x - k.pos.x) / k.pos.r, y: (cam.y - k.pos.y) / k.pos.r, s: cam.s * k.pos.r }; moved = true; break;
+      }
+    }
+    if (!moved) break;
+  }
+  while (stack.length > 1 && cam.s < 0.6 * MIN) {
+    const k = stack.pop(); cam = { x: cam.x * k.pos.r + k.pos.x, y: cam.y * k.pos.r + k.pos.y, s: cam.s / k.pos.r };
+  }
+  if (stack.length === 1) { cam.s = Math.max(cam.s, FRAME * 0.55); }
+}
+// Deepest node that frames the screen center, with its root-space circle.
+function focusWalk() {
+  let n = stack[stack.length - 1], wx = 0, wy = 0, wr = 1; const path = stack.slice();
+  for (let i = 0; i < 12; i++) {
+    let next = null;
+    if (cam.s * wr > 240 * U || n.kind === "crowd")
+      for (const k of children(n)) { const kx = wx + k.pos.x * wr, ky = wy + k.pos.y * wr, kr = k.pos.r * wr;
+        if (kr * cam.s > 0.55 * FRAME && Math.hypot(kx - cam.x, ky - cam.y) < kr) { next = [k, kx, ky, kr]; break; } }
+    if (!next) break; [n, wx, wy, wr] = next; path.push(n);
+  }
+  return { node: n, wx, wy, wr, path };
+}
+function hitTest(px, py) {
+  let n = stack[stack.length - 1], wx = 0, wy = 0, wr = 1, best = null;
+  for (let i = 0; i < 12; i++) {
+    const R = wr * cam.s; const open = n.kind === "crowd" ? 1 : smooth(60 * U, 240 * U, R);
+    if (open < 0.5) break; let next = null;
+    for (const k of children(n)) { const kx = wx + k.pos.x * wr, ky = wy + k.pos.y * wr, kr = k.pos.r * wr; const [sx, sy] = toScreen(kx, ky);
+      if (Math.hypot(px - sx, py - sy) < kr * cam.s && kr * cam.s > 8 * U) { next = [k, kx, ky, kr]; break; } }
+    if (!next) break; [n, wx, wy, wr] = next; best = { node: n, wx, wy, wr };
+  }
+  return best;
+}
+const frameCam = (wx, wy, wr) => ({ x: wx, y: wy, s: FRAME / wr });
+
+// ---------- interactive loop ----------
+let anim = null, touring = !CLIP, dwellUntil = 0, lastInput = 0;
+function animateTo(target, dur) { anim = { from: { ...cam }, to: target, t0: performance.now(), dur }; }
+function tourStep() {
+  const f = focusWalk(); const kids = children(f.node);
+  const k = kids[Math.floor(Math.random() * kids.length)];
+  animateTo(frameCam(f.wx + k.pos.x * f.wr, f.wy + k.pos.y * f.wr, k.pos.r * f.wr), 2400);
+}
+function zoomOut() {
+  const f = focusWalk(); const p = f.path.length >= 2 ? f.path.length - 2 : -1;
+  if (p < 0) { animateTo(frameCam(0, 0, 1), 900); return; }
+  const k = f.node; const px = f.wx - k.pos.x * (f.wr / k.pos.r), py = f.wy - k.pos.y * (f.wr / k.pos.r), pr = f.wr / k.pos.r;
+  animateTo(frameCam(px, py, pr), 1400);
+}
+const btnTour = document.getElementById("bTour");
+function setTour(on) { touring = on; btnTour.setAttribute("aria-pressed", on ? "true" : "false"); if (on) dwellUntil = performance.now() + 300; }
+btnTour.onclick = () => setTour(!touring);
+document.getElementById("bOut").onclick = () => { setTour(false); zoomOut(); };
+document.getElementById("bHome").onclick = () => { setTour(false); anim = null; stack = [ROOT]; animateTo(frameCam(0, 0, 1), 10); };
+addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); setTour(!touring); } if (e.key === "Escape") { setTour(false); zoomOut(); } });
+
+const ptrs = new Map(); let dragMoved = 0, pinch0 = null;
+cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX * DPR, y: e.clientY * DPR }); dragMoved = 0; pinch0 = null; });
+cv.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return; const p = ptrs.get(e.pointerId); const nx = e.clientX * DPR, ny = e.clientY * DPR;
+  if (ptrs.size === 1) { const dx = nx - p.x, dy = ny - p.y; dragMoved += Math.abs(dx) + Math.abs(dy);
+    if (dragMoved > 6) { setTour(false); anim = null; cam.x -= dx / cam.s; cam.y -= dy / cam.s; lastInput = performance.now(); } }
+  p.x = nx; p.y = ny;
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (pinch0) zoomAt(mx, my, d / pinch0); pinch0 = d; dragMoved = 99; setTour(false); anim = null; }
+});
+const endPtr = e => {
+  if (ptrs.size === 1 && dragMoved <= 6) {
+    const h = hitTest(e.clientX * DPR, e.clientY * DPR); setTour(false);
+    if (h) animateTo(frameCam(h.wx, h.wy, h.wr), 1500);
+  }
+  ptrs.delete(e.pointerId); pinch0 = null;
+};
+cv.addEventListener("pointerup", endPtr); cv.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); pinch0 = null; });
+function zoomAt(px, py, f) { const wx = cam.x + (px - MIDX) / cam.s, wy = cam.y + (py - MIDY) / cam.s; cam.s *= f; cam.x = wx - (px - MIDX) / cam.s; cam.y = wy - (py - MIDY) / cam.s; reroot(); }
+cv.addEventListener("wheel", e => { e.preventDefault(); setTour(false); anim = null; zoomAt(e.clientX * DPR, e.clientY * DPR, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); lastInput = performance.now(); }, { passive: false });
+addEventListener("resize", () => { const old = FRAME; resize(); cam.s *= FRAME / old; });
+
+let capA = 0, lastCap = "";
+function renderScene(caption, sub, crumbs, a, crumbA) {
+  budget = 2600; drawBackground();
+  const R = cam.s; drawNode(stack[stack.length - 1], MIDX - cam.x * R, MIDY - cam.y * R, R, 1);
+  drawOverlay(); drawBrand(); drawCaption(caption, sub, crumbs, a, crumbA);
+}
+function tick(ts) {
+  NOW = ts / 1000;
+  if (anim) { const t = Math.min(1, (ts - anim.t0) / anim.dur); const e = t * t * t * (t * (t * 6 - 15) + 10);
+    cam = interpCam(anim.from, anim.to, e); if (t >= 1) { anim = null; reroot(); dwellUntil = ts + 1500; } }
+  else if (touring && ts > dwellUntil) tourStep();
+  const f = focusWalk(); const [title, sub] = captionFor(f.node);
+  if (title !== lastCap) { capA = 0; lastCap = title; } capA = Math.min(1, capA + 0.06);
+  const crumbs = f.path.map(n => n.kind === "crowd" ? "everyone" : n.label).slice(-6);
+  renderScene(title, sub, crumbs, capA, 1);
+  requestAnimationFrame(tick);
+}
+
+// ---------- deterministic clip (seamless loop: the routine opens into the same crowd) ----------
+const TOUR = ["Night-shift ICU nurse", "sleep between doubles", "CLOCK", "moves my alarm when the shift runs over"];
+function clipPath() {
+  let n = ROOT, wx = 0, wy = 0, wr = 1; const frames = [{ n, wx, wy, wr }];
+  for (const lab of TOUR) { const k = children(n).find(c => c.label === lab) || children(n)[1]; wx += k.pos.x * wr; wy += k.pos.y * wr; wr *= k.pos.r; n = k; frames.push({ n, wx, wy, wr }); }
+  return frames;
+}
+window.__renderClip = (t) => {
+  NOW = t; const P = clipPath(), hops = P.length - 1, seg = LOOP / hops;
+  const k = Math.min(hops - 1, Math.floor(t / seg)), u = (t - k * seg) / seg;
+  const DW = 0.38; const m = smooth(DW, 1, u); const e = m;
+  const A = frameCam(P[k].wx, P[k].wy, P[k].wr), B = frameCam(P[k + 1].wx, P[k + 1].wy, P[k + 1].wr);
+  stack = [ROOT]; cam = interpCam(A, B, e);
+  const caps = [captionFor(P[0].n), captionFor(P[1].n), captionFor(P[2].n), captionFor(P[3].n)];
+  let title, sub, a;
+  if (k < hops - 1) {
+    if (u < DW + 0.05) { [title, sub] = caps[k]; a = 1 - smooth(DW - 0.02, DW + 0.05, u); if (k === 0 || u < DW - 0.02) a = Math.max(a, 1 - smooth(DW - 0.02, DW + 0.05, u)); }
+    else { [title, sub] = caps[k + 1]; a = smooth(0.82, 0.96, u); }
+  } else {
+    if (u < DW + 0.04) { [title, sub] = caps[k]; a = 1 - smooth(DW - 0.02, DW + 0.04, u); }
+    else if (u < 0.8) { [title, sub] = captionFor(P[hops].n); a = smooth(0.48, 0.58, u) * (1 - smooth(0.72, 0.8, u)); }
+    else { [title, sub] = caps[0]; a = smooth(0.86, 0.98, u); }
+  }
+  const crumbs = ["everyone"].concat(TOUR.slice(0, Math.min(k + (u > 0.9 ? 1 : 0), 3)));
+  const crumbA = k === hops - 1 ? 1 - smooth(0.55, 0.85, u) : 1;
+  renderScene(title, sub, k === 0 && u < 0.9 ? [] : crumbs, a, crumbA);
+};
+
+if (CLIP) { document.fonts.ready.then(() => { window.__ready = true; window.__renderClip(0); }); }
+else requestAnimationFrame(tick);
+</script>
+</body>
+</html>
