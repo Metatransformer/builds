@@ -14,8 +14,6 @@
     --ink: #F4F1E6; --mute: #8A8A96; --line: #26262D; --panel: #121216;
   }
   /* A black brand by design (Keyboard Zero): the same tokens apply in both color schemes. */
-  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --void: #09090B; } }
-  :root[data-theme="dark"] { --void: #09090B; }
   html, body { margin: 0; height: 100%; background: var(--void); color: var(--ink); overflow: hidden; }
   body { font-family: "Inter Display", Inter, system-ui, sans-serif; touch-action: none; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: zoom-in; }
@@ -31,7 +29,7 @@
   .hint { position: fixed; right: 16px; top: 58px; font: 400 10px/1.5 "JetBrains Mono", ui-monospace, monospace;
     letter-spacing: .12em; text-transform: uppercase; color: var(--mute); text-align: right; z-index: 2; pointer-events: none; }
   body.clip .bar, body.clip .hint { display: none; }
-  @media (max-width: 520px) { .hint { display: none; } .bar { top: auto; bottom: 16px; right: 16px; left: 16px; justify-content: center; } }
+  @media (max-width: 520px) { .hint { display: none; } .bar { top: calc(64px + env(safe-area-inset-top, 0px)); right: 16px; } .bar button { padding: 8px 9px; font-size: 10px; } }
 </style>
 </head>
 <body>
@@ -144,7 +142,7 @@ let W = 0, H = 0, DPR = 1, MIN = 1, MAX = 1, U = 1, MIDX = 0, MIDY = 0, FRAME = 
 function resize() {
   DPR = CLIP ? 1 : Math.min(2, window.devicePixelRatio || 1);
   W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR); cv.width = W; cv.height = H;
-  MIN = Math.min(W, H); MAX = Math.max(W, H); U = MIN / 1080;
+  MIN = Math.max(1, Math.min(W, H)); MAX = Math.max(1, W, H); U = Math.max(MIN / 1080, 0.62 * DPR);
   MIDX = W / 2; MIDY = H / 2 - 24 * U; FRAME = 0.42 * Math.min(W, H - 150 * U);
 }
 resize();
@@ -154,7 +152,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 let NOW = 0, LOOP = 12.8, budget = 0;
 
 function drawCreature(x, y, R, g, a) {
-  if (R < 0.8 || a <= 0.01) return;
+  if (!(R >= 0.8) || a <= 0.01 || !isFinite(x + y + R)) return;
   ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a;
   const col = g.color, lw = Math.max(0.8, R * 0.035);
   const br = 1 + 0.05 * Math.sin(TAU * NOW / LOOP * 2 + g.phase);
@@ -225,6 +223,7 @@ function drawLabel(n, x, y, R, coreR, a) {
 }
 
 function drawNode(n, x, y, R, a) {
+  if (!isFinite(x + y + R)) return;
   const pad = R * 1.3;
   if (x + pad < 0 || x - pad > W || y + pad < 0 || y - pad > H) return;
   if (R < 1.2 || a < 0.01 || --budget < 0) return;
@@ -415,7 +414,7 @@ const endPtr = e => {
 cv.addEventListener("pointerup", endPtr); cv.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); pinch0 = null; });
 function zoomAt(px, py, f) { const wx = cam.x + (px - MIDX) / cam.s, wy = cam.y + (py - MIDY) / cam.s; cam.s *= f; cam.x = wx - (px - MIDX) / cam.s; cam.y = wy - (py - MIDY) / cam.s; reroot(); }
 cv.addEventListener("wheel", e => { e.preventDefault(); setTour(false); anim = null; zoomAt(e.clientX * DPR, e.clientY * DPR, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); lastInput = performance.now(); }, { passive: false });
-addEventListener("resize", () => { const old = FRAME; resize(); cam.s *= FRAME / old; });
+addEventListener("resize", () => { const old = FRAME; resize(); const f = FRAME / old; if (!isFinite(f) || f <= 0) return; cam.s *= f; if (anim) { anim.from.s *= f; anim.to.s *= f; } });
 
 let capA = 0, lastCap = "";
 function renderScene(caption, sub, crumbs, a, crumbA) {
@@ -425,6 +424,7 @@ function renderScene(caption, sub, crumbs, a, crumbA) {
 }
 function tick(ts) {
   NOW = ts / 1000;
+  if (!isFinite(cam.x + cam.y + cam.s) || cam.s <= 0) { anim = null; stack = [ROOT]; fit(); }
   if (anim) { const t = Math.min(1, (ts - anim.t0) / anim.dur); const e = t * t * t * (t * (t * 6 - 15) + 10);
     cam = interpCam(anim.from, anim.to, e); if (t >= 1) { anim = null; reroot(); dwellUntil = ts + 1500; } }
   else if (touring && ts > dwellUntil) tourStep();
