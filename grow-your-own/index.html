@@ -154,39 +154,55 @@ let NOW = 0, LOOP = 12.8, budget = 0;
 function drawCreature(x, y, R, g, a) {
   if (!(R >= 0.8) || a <= 0.01 || !isFinite(x + y + R)) return;
   ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a;
-  const col = g.color, lw = Math.max(0.8, R * 0.035);
-  const br = 1 + 0.05 * Math.sin(TAU * NOW / LOOP * 2 + g.phase);
+  const col = g.color, acc = g.accent, lw = Math.max(0.6, Math.min(2.2 * U, R * 0.016));
+  const spin = TAU * NOW / LOOP, rot = g.twist + spin * (g.k % 2 ? 1 : -1) / g.k;
+  const k = g.k, ro = R * g.len, ri = R * g.inner;
   if (R > 24) {
-    const grd = ctx.createRadialGradient(0, 0, R * 0.15, 0, 0, R * 1.15);
-    grd.addColorStop(0, rgba(col, 0.16)); grd.addColorStop(1, rgba(col, 0));
-    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(0, 0, R * 1.15, 0, TAU); ctx.fill();
+    const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 1.1);
+    grd.addColorStop(0, rgba(col, 0.10)); grd.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(0, 0, R * 1.1, 0, TAU); ctx.fill();
   }
-  const petals = (k, len, w, rot, color, width) => {
-    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
-    for (let j = 0; j < k; j++) {
-      const a0 = rot + j * TAU / k, hw = w * TAU / k / 2, r0 = R * g.inner, r1 = R * len * br, cu = g.curl * hw;
-      ctx.moveTo(Math.cos(a0 - hw) * r0, Math.sin(a0 - hw) * r0);
-      ctx.quadraticCurveTo(Math.cos(a0 - hw * 0.9 + cu) * r1 * 0.95, Math.sin(a0 - hw * 0.9 + cu) * r1 * 0.95, Math.cos(a0 + cu) * r1, Math.sin(a0 + cu) * r1);
-      ctx.quadraticCurveTo(Math.cos(a0 + hw * 0.9 + cu) * r1 * 0.95, Math.sin(a0 + hw * 0.9 + cu) * r1 * 0.95, Math.cos(a0 + hw) * r0, Math.sin(a0 + hw) * r0);
-    }
+  ctx.lineWidth = lw; ctx.strokeStyle = col;
+  // outer segmented ring: k arcs, gap set by the genome
+  const gap = (0.12 + (1 - g.w) * 0.35) * TAU / k;
+  for (let j = 0; j < k; j++) { const a0 = rot + j * TAU / k + gap / 2; ctx.beginPath(); ctx.arc(0, 0, ro, a0, a0 + TAU / k - gap); ctx.stroke(); }
+  // star lattice {k/m} and spokes with terminal nodes
+  const rl = ro * 0.78, m = k >= 5 ? 2 : 1;
+  if (R > 3) {
+    ctx.globalAlpha = a * 0.55; ctx.beginPath();
+    for (let j = 0; j < k; j++) { const a1 = rot + j * TAU / k, a2 = rot + (j + m) * TAU / k; ctx.moveTo(Math.cos(a1) * rl, Math.sin(a1) * rl); ctx.lineTo(Math.cos(a2) * rl, Math.sin(a2) * rl); }
+    ctx.stroke(); ctx.globalAlpha = a;
+    ctx.beginPath();
+    for (let j = 0; j < k; j++) { const aa = rot + j * TAU / k; ctx.moveTo(Math.cos(aa) * ri, Math.sin(aa) * ri); ctx.lineTo(Math.cos(aa) * rl, Math.sin(aa) * rl); }
     ctx.stroke();
-  };
-  if (g.stage >= 2) petals(g.k, g.len * 0.68, g.w * 0.8, g.twist + Math.PI / g.k, rgba(g.accent, 0.75), lw * 0.7);
-  if (R > 30) { ctx.globalAlpha = a * 0.35; petals(g.k, g.len, g.w, g.twist, col, lw * 3.2); ctx.globalAlpha = a; }
-  petals(g.k, g.len, g.w, g.twist, col, lw);
-  if (g.stage >= 3 && R > 5) {
-    ctx.fillStyle = rgba(col, 0.85); const n = g.k * 3;
-    for (let j = 0; j < n; j++) { const aa = g.twist + j * TAU / n + NOW / LOOP * TAU / g.k; ctx.beginPath(); ctx.arc(Math.cos(aa) * R * 1.02 * br, Math.sin(aa) * R * 1.02 * br, lw * 0.9, 0, TAU); ctx.fill(); }
+    const ns = Math.max(1, lw * 1.6); ctx.fillStyle = col;
+    for (let j = 0; j < k; j++) { const aa = rot + j * TAU / k; ctx.fillRect(Math.cos(aa) * rl - ns, Math.sin(aa) * rl - ns, ns * 2, ns * 2); }
   }
-  const ci = R * g.inner * 0.95;
-  ctx.fillStyle = C.void; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(0, 0, ci, 0, TAU); ctx.fill(); ctx.stroke();
-  if (g.eyes && R > 5) {
-    const ph = ((NOW / LOOP * 2 + g.phase / TAU) % 1 + 1) % 1; const blink = Math.abs(ph - 0.5) < 0.012 ? 0.12 : 1;
-    ctx.fillStyle = col; const ex = ci * 0.36, ey = -ci * 0.06, er = ci * 0.17;
-    for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * ex, ey, er * 0.82, er * blink, 0, 0, TAU); ctx.fill(); }
-    if (R > 40) { ctx.fillStyle = C.void; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * ex + er * 0.25, ey - er * 0.3 * blink, er * 0.26, 0, TAU); ctx.fill(); } }
-  } else if (R > 6) {
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, ci * 0.22, 0, TAU); ctx.fill();
+  // stage 2: counter-rotating dashed ring in the accent
+  if (g.stage >= 2 && R > 6) {
+    ctx.strokeStyle = rgba(acc, 0.8); ctx.lineWidth = lw * 0.8; const rr = (ri + rl) / 2;
+    const dp = TAU * rr / (k * 3); ctx.setLineDash([dp * 0.6, dp * 0.4]); ctx.lineDashOffset = -(NOW / LOOP) * dp * 3; ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // stage 3: fine outer ticks
+  if (g.stage >= 3 && R > 10) {
+    ctx.strokeStyle = rgba(col, 0.7); ctx.lineWidth = lw * 0.7; const n = k * 8; ctx.beginPath();
+    for (let j = 0; j < n; j++) { const aa = g.twist - spin / k + j * TAU / n, l = j % 4 === 0 ? 0.09 : 0.045; ctx.moveTo(Math.cos(aa) * R * 1.0, Math.sin(aa) * R * 1.0); ctx.lineTo(Math.cos(aa) * R * (1 + l), Math.sin(aa) * R * (1 + l)); }
+    ctx.stroke();
+  }
+  // inner instrument ring with ticks, and a lens core
+  ctx.fillStyle = C.void; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(0, 0, ri, 0, TAU); ctx.fill(); ctx.stroke();
+  if (R > 14) {
+    ctx.lineWidth = lw * 0.6; ctx.beginPath(); const n = k * 4;
+    for (let j = 0; j < n; j++) { const aa = rot + j * TAU / n; ctx.moveTo(Math.cos(aa) * ri * 0.78, Math.sin(aa) * ri * 0.78); ctx.lineTo(Math.cos(aa) * ri * 0.9, Math.sin(aa) * ri * 0.9); }
+    ctx.stroke();
+  }
+  const pulse = 0.5 + 0.5 * Math.sin(spin * 2 + g.phase);
+  ctx.fillStyle = col;
+  if (g.eyes) {
+    ctx.lineWidth = lw * 0.8; ctx.beginPath(); ctx.arc(0, 0, ri * 0.5, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, ri * (0.2 + 0.06 * pulse), 0, TAU); ctx.fill();
+  } else {
+    const d = ri * (0.26 + 0.05 * pulse); ctx.beginPath(); ctx.moveTo(0, -d); ctx.lineTo(d, 0); ctx.lineTo(0, d); ctx.lineTo(-d, 0); ctx.closePath(); ctx.fill();
   }
   ctx.restore();
 }
