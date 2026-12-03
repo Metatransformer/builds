@@ -10,4 +10,4 @@ so the zoom never ends. Every companion is a small mutation of the one above it.
   seamless loop (1080x1080). The clip in `x-show/2026-12-02/grow-your-own.mp4` was rendered from it with
   Playwright screenshots at 30 fps and ffmpeg (`libx264 -crf 18 -pix_fmt yuv420p`).
 
-People and needs are realistic types, not real individuals. Companions are original procedural schematic forms (rings, lattices, arcs); v1 used eyed flower creatures, which Nick found too cartoony.
+People and needs are realistic types, not real individuals. Companions are original procedural forms drawn as fine ink on warm paper (v3). v1 eyed flower creatures were too cartoony; v2 black-and-yellow cyberpunk did not look good to Nick.
